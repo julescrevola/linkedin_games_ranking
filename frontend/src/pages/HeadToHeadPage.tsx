@@ -10,6 +10,7 @@ const GAME_EMOJI: Record<string, string> = {
   queens: '👑',
   'mini sudoku': '🔢',
   patches: '🧩',
+  sumbreak: '🧮',
 }
 
 export default function HeadToHeadPage() {
