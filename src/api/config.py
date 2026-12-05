@@ -9,7 +9,7 @@ load_dotenv()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "")
 
-GAMES = ["Zip", "Tango", "Queens", "Mini Sudoku", "Patches"]
+GAMES = ["Zip", "Tango", "Queens", "Mini Sudoku", "Patches", "Sumbreak"]
 PLAYERS = [
     "Antonio Ventura",
     "Carlo Patti",
