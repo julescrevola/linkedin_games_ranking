@@ -3,6 +3,9 @@
 Ranking friends' scores on LinkedIn games, taking as input the `_chat.txt` extract of the WhatsApp chat in which we share results.
 Find the app [here](https://linkedin-games-ranking.com).
 
+When viewing all dates, per-game rankings can be filtered together by weekday.
+The selected date range still applies, and the default includes all weekdays.
+
 Total scores are computed by awarding the following points, per game per day:
 - 5 points for the best player
 - 3 points for the second-best player
