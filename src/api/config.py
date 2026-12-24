@@ -20,6 +20,7 @@ PLAYERS = [
     "Edoardo Occhilupo",
     "Andrea Pisetta",
     "Giorgio Cappuccinelli",
+    "Andrea Zoccante",
 ]
 
 

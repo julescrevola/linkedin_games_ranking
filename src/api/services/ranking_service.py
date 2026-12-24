@@ -107,6 +107,79 @@ def upload_chat_data(file_content: bytes) -> dict:
     return {"added": added, "total": len(full_df)}
 
 
+def _game_ranking(
+    game_df: pd.DataFrame, day_filter: str
+) -> tuple[pd.DataFrame, list[dict]]:
+    gp = (
+        game_df.groupby("sender", as_index=False)
+        .size()
+        .rename(columns={"size": "Games Played"})
+    )
+    min_per_day = game_df.groupby("date")["time_sec"].min()
+    best_rows = game_df[game_df["time_sec"].eq(game_df["date"].map(min_per_day))]
+    best_per_day = best_rows.groupby("sender").size().reset_index(name="num_best")
+
+    avg_times = game_df.groupby("sender", as_index=False)["time_sec"].mean()
+    min_times = game_df.groupby("sender", as_index=False)["time_sec"].min()
+    ceo_avg = game_df.groupby("sender", as_index=False)["ceo_percent"].mean()
+    score_sum = game_df.groupby("sender", as_index=False)["score"].sum().fillna(0)
+
+    merged = (
+        avg_times.merge(ceo_avg, on="sender")
+        .merge(min_times, on="sender", suffixes=("_avg", "_min"))
+        .merge(best_per_day, on="sender", how="left")
+        .merge(score_sum, on="sender", how="left")
+        .merge(gp, on="sender", how="left")
+        .fillna({"num_best": 0, "Games Played": 0, "score": 0})
+    )
+    merged = merged.sort_values(
+        by="time_sec_avg" if day_filter != "All" else "num_best",
+        ascending=day_filter != "All",
+    ).reset_index(drop=True)
+    merged["avg_play_time_mmss"] = merged["time_sec_avg"].apply(
+        lambda x: f"{int(x // 60)}:{int(x % 60):02d}"
+    )
+    merged["min_play_time_mmss"] = merged["time_sec_min"].apply(
+        lambda x: f"{int(x // 60)}:{int(x % 60):02d}"
+    )
+    merged["ceo_percent"] = merged["ceo_percent"].round(2)
+    merged["num_best"] = merged["num_best"].astype(int, errors="ignore")
+    merged["score"] = merged["score"].astype(float, errors="ignore").round(2)
+    merged = merged.rename(
+        columns={
+            "sender": "Player",
+            "avg_play_time_mmss": "Average Time" if day_filter == "All" else "Time",
+            "min_play_time_mmss": "Minimum Time",
+            "ceo_percent": "Average CEO %" if day_filter == "All" else "CEO %",
+            "num_best": "Times N°1" if day_filter == "All" else "N°1",
+        }
+    )
+
+    if day_filter == "All":
+        columns = [
+            "Player",
+            "Games Played",
+            "Average Time",
+            "Minimum Time",
+            "Average CEO %",
+            "Times N°1",
+            "score",
+        ]
+        score_name = "Total Score"
+    else:
+        columns = ["Player", "Time", "CEO %", "N°1", "score"]
+        score_name = "Score"
+    result = (
+        merged[columns]
+        .sort_values(by="score", ascending=False)
+        .reset_index(drop=True)
+        .rename(columns={"score": score_name})
+    )
+    score = result.pop(score_name)
+    result.insert(1, score_name, score)
+    return merged, _sanitize(result)
+
+
 def compute_rankings(
     df: pd.DataFrame,
     day_filter: str = "All",
@@ -229,6 +302,7 @@ def compute_rankings(
 
     # --- Per-game Rankings ---
     per_game_rankings = {}
+    per_game_rankings_by_weekday = {}
     for game in GAMES:
         game_df = filtered_df[filtered_df["game"].str.lower() == game.lower()].copy()
         if game_df.empty:
@@ -297,14 +371,8 @@ def compute_rankings(
                     pass
 
         # Compute stats
-        gp = (
-            game_df.groupby("sender", as_index=False)
-            .size()
-            .rename(columns={"size": "Games Played"})
-        )
         min_per_day = game_df.groupby("date")["time_sec"].min()
         best_rows = game_df[game_df["time_sec"].eq(game_df["date"].map(min_per_day))]
-        best_per_day = best_rows.groupby("sender").size().reset_index(name="num_best")
 
         best_per_weekday_counts = (
             best_rows.groupby(["sender", "Weekday"]).size().reset_index(name="count")
@@ -314,77 +382,11 @@ def compute_rankings(
                 overall_best_per_weekday["Player"] == row["sender"], row["Weekday"]
             ] += row["count"]
 
-        avg_times = game_df.groupby("sender", as_index=False)["time_sec"].mean()
-        min_times = game_df.groupby("sender", as_index=False)["time_sec"].min()
-        ceo_avg = game_df.groupby("sender", as_index=False)["ceo_percent"].mean()
-        score_sum_copy = (
-            game_df.groupby("sender", as_index=False)["score"].sum().fillna(0)
-        )
-
-        merged = (
-            avg_times.merge(ceo_avg, on="sender")
-            .merge(min_times, on="sender", suffixes=("_avg", "_min"))
-            .merge(best_per_day, on="sender", how="left")
-            .merge(score_sum_copy, on="sender", how="left")
-            .merge(gp, on="sender", how="left")
-            .fillna({"num_best": 0, "Games Played": 0, "score": 0})
-        )
-
-        merged = merged.sort_values(
-            by="time_sec_avg" if day_filter != "All" else "num_best",
-            ascending=True if day_filter != "All" else False,
-        ).reset_index(drop=True)
-
-        merged["avg_play_time_mmss"] = merged["time_sec_avg"].apply(
-            lambda x: f"{int(x // 60)}:{int(x % 60):02d}"
-        )
-        merged["min_play_time_mmss"] = merged["time_sec_min"].apply(
-            lambda x: f"{int(x // 60)}:{int(x % 60):02d}"
-        )
-        merged["ceo_percent"] = merged["ceo_percent"].round(2)
-        merged["num_best"] = merged["num_best"].astype(int, errors="ignore")
-        merged["score"] = merged["score"].astype(float, errors="ignore").round(2)
-
-        merged = merged.rename(
-            columns={
-                "sender": "Player",
-                "avg_play_time_mmss": "Average Time" if day_filter == "All" else "Time",
-                "min_play_time_mmss": "Minimum Time",
-                "ceo_percent": "Average CEO %" if day_filter == "All" else "CEO %",
-                "num_best": "Times N°1" if day_filter == "All" else "N°1",
-            }
-        )
-
-        if day_filter == "All":
-            merged_final = (
-                merged[
-                    [
-                        "Player",
-                        "Games Played",
-                        "Average Time",
-                        "Minimum Time",
-                        "Average CEO %",
-                        "Times N°1",
-                        "score",
-                    ]
-                ]
-                .sort_values(by="score", ascending=False)
-                .reset_index(drop=True)
-                .rename(columns={"score": "Total Score"})
-            )
-            col_total_score = merged_final.pop("Total Score")
-            merged_final.insert(1, "Total Score", col_total_score)
-            per_game_rankings[game] = _sanitize(merged_final)
-        else:
-            merged_final = (
-                merged[["Player", "Time", "CEO %", "N°1", "score"]]
-                .sort_values(by="score", ascending=False)
-                .reset_index(drop=True)
-                .rename(columns={"score": "Score"})
-            )
-            col_score = merged_final.pop("Score")
-            merged_final.insert(1, "Score", col_score)
-            per_game_rankings[game] = _sanitize(merged_final)
+        merged, per_game_rankings[game] = _game_ranking(game_df, day_filter)
+        per_game_rankings_by_weekday[game] = {
+            day: _game_ranking(day_df, day_filter)[1]
+            for day, day_df in game_df.groupby("Weekday")
+        }
 
         # Overall best sum
         col_name = "Times N°1" if day_filter == "All" else "N°1"
@@ -449,6 +451,7 @@ def compute_rankings(
         "weekday_scores": _sanitize(weekday_score),
         "weekday_best": _sanitize(overall_best_per_weekday),
         "per_game_rankings": per_game_rankings,
+        "per_game_rankings_by_weekday": per_game_rankings_by_weekday,
     }
 
 

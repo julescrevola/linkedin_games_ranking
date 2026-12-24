@@ -12,6 +12,7 @@ const RANKING_TYPES_ALL = [
   'Times N°1 per Weekday',
 ]
 const RANKING_TYPES_DAY = ['Total Points', 'Total Time', 'Average Time', 'Times N°1']
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
 export default function LeaderboardPage() {
   const queryClient = useQueryClient()
@@ -22,6 +23,7 @@ export default function LeaderboardPage() {
   const [dayFrom, setDayFrom] = useState<string | null>(null)
   const [dayTo, setDayTo] = useState<string | null>(null)
   const [rankingType, setRankingType] = useState('Total Points')
+  const [gameWeekday, setGameWeekday] = useState('All')
 
   // Fetch available dates
   const { data: datesData } = useQuery({
@@ -254,12 +256,33 @@ export default function LeaderboardPage() {
               {/* Per-game rankings */}
               <section className="mt-8">
                 <h2 className="text-xl font-semibold mb-4">Per-Game Rankings</h2>
-                {Object.entries(leaderboard.per_game_rankings).map(([game, rows]) => (
-                  <div key={game} className="mb-6">
-                    <h3 className="text-lg font-medium mb-2">{game} Rankings</h3>
-                    <DataTable data={rows as Record<string, unknown>[]} />
-                  </div>
-                ))}
+                {dayFilter === 'All' && (
+                  <>
+                    <label className="block text-sm text-gray-400 mb-1" htmlFor="game-weekday">
+                      Weekday for all games
+                    </label>
+                    <select
+                      id="game-weekday"
+                      value={gameWeekday}
+                      onChange={(e) => setGameWeekday(e.target.value)}
+                      className="bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white mb-3"
+                    >
+                      <option value="All">All weekdays</option>
+                      {WEEKDAYS.map((day) => <option key={day} value={day}>{day}</option>)}
+                    </select>
+                  </>
+                )}
+                {Object.entries(leaderboard.per_game_rankings).map(([game, rows]) => {
+                  const gameRows = dayFilter !== 'All' || gameWeekday === 'All'
+                    ? rows as Record<string, unknown>[]
+                    : leaderboard.per_game_rankings_by_weekday[game]?.[gameWeekday] ?? []
+                  return (
+                    <div key={game} className="mb-6">
+                      <h3 className="text-lg font-medium mb-2">{game} Rankings</h3>
+                      <DataTable data={gameRows} />
+                    </div>
+                  )
+                })}
               </section>
             </div>
           )}
